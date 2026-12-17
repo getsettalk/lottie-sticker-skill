@@ -374,8 +374,12 @@ def tremble(node: Node, t0: float, t1: float, amp: float = 1.5, period: float = 
             axis: str = "rotation") -> float:
     """Small nervous trembling (keep amp tiny; > 12 Hz reads as jitter)."""
     rnd = random.Random(seed)
-    tt = t0
     rest = node.pivot
+    if axis == "rotation":                         # start from rest, so the frames before t0 stay still
+        node.rotation.key(t0, 0, "sine")
+    else:
+        node.position.key(t0, list(rest), "sine")
+    tt = t0 + period / 2
     sign = 1
     while tt < t1 - period / 2:
         v = amp * (0.7 + 0.3 * rnd.random()) * sign

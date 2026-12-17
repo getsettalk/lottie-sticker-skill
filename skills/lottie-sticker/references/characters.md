@@ -20,6 +20,7 @@ weight=1.0, **spec)`
 
 - `ground` - the point between the feet (x, y). Characters stand ON it.
 - `size` - head width in px. One character: 250-300. Two side by side: 190-220.
+  A standing adult is ~2.3 heads tall: 140-170.
   Tall ears (bunny, fox, cat, party hat) need a smaller size or a lower ground.
 - `body` - `stand` (chibi body + feet), `sit` (wider, feet forward with paw pads),
   `head` (head-only sticker, size up to ~380).
@@ -52,7 +53,17 @@ weight=1.0, **spec)`
 | chick | feather tuft, wings for arms, beak mouth (opens on open expressions) | |
 | blob | plain mochi | |
 | frog | eye bumps | |
-| boy, girl | skin, hair (`short spiky long bob bun`), sparkle eyes, shirt, sleeves + hands, shoes | anime hair shine |
+| boy, girl | skin, hair, sparkle eyes, shirt, sleeves + hands, shoes | anime hair shine |
+| baby | big head, tiny onesie body, bigger eyes, one curl of hair (`hair="tuft"`) | best with `body="sit"` |
+| man, woman | adult: taller torso, long arms, legs + shoes when standing (`pants`), woman wears a kurti / dress (`dress=True`) | size 140-170 for one standing adult |
+| robot | squircle metal head, face screen (`screen`), bolt ears, antenna (`ch.antenna`, swings on hops), chest light (`led`) | no hair, no tail |
+
+Humans take `age="kid" | "baby" | "adult"` (set by the kind; pass it to mix, e.g. a "girl" with
+`age="adult"`), skin from `chibi.SKIN` (`fair light wheat tan brown deep`), `hair=` one of
+`short spiky long bob bun ponytail braid curly side tuft none`, `hair_color`, `tie` (ponytail /
+braid band), and extras: `beard="mustache" | "stubble" | "both"`, `bindi="#E2384F"`,
+`earrings="#FFC93C"`. Example: `Character(s, "woman", size=150, fill=chibi.SKIN["tan"],
+hair="braid", bindi="#E2384F", earrings="#FFC93C", outfit="#2EC4B6")`.
 
 ### The rig (every part is a Group, pivot at its joint)
 
@@ -149,7 +160,7 @@ Glance: `ch.face.look(t, dx, dy)`.
 `ch.arm(t, "l"|"r", outward_deg, length=1.0)` one arm; `ch.hold_pose(t0, t1, name)`
 goes in and comes back. Outward angle: 0 down, 90 out to the side, 180 straight
 up, >180 up and across to the face, <0 across the body. Named (`chibi.POSES`):
-rest down wave hi yay up cheeks cover hug hold clap think point shrug fists open heart.
+rest down wave hi yay up cheeks cover mouth hug hold clap think point shrug fists open heart.
 
 ### Accessories and props
 

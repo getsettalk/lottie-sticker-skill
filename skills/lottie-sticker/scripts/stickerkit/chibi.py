@@ -36,7 +36,7 @@ from . import kawaii, motion, particles, parts
 from .color import multiply, shade, tint
 from .core import Group, Prop, Sticker, Stroke
 from .geometry import Path, drop_path, ellipse_path, smooth_path
-from .ink import brush, brush_path, mochi_path, rounded_polygon_path, toon
+from .ink import brush, brush_path, mochi_path, rounded_polygon_path, squircle_path, toon
 
 Point = Tuple[float, float]
 LINE = kawaii.LINE
@@ -60,7 +60,22 @@ SPECIES: Dict[str, dict] = {
                   hair_color="#3B2A24", outfit="#7DB4F2", shoes="#5B4A44", iris="#6B4A3A"),
     "girl":  dict(human=True, fill="#FFE3D0", inner="#F6B5A6", ears="human", tail=None, hair="long",
                   hair_color="#6B4130", outfit="#FF9EB6", shoes="#8A5A4A", iris="#8A5236"),
+    # age="baby": tiny body, big eyes, a curl of hair; age="adult": taller torso, legs when standing
+    "baby":  dict(human=True, age="baby", fill="#FFE3D0", inner="#F6B5A6", ears="human", tail=None, hair="tuft",
+                  hair_color="#6B4130", outfit="#FFE08A", shoes="#FFE08A", iris="#6B4A3A"),
+    "man":   dict(human=True, age="adult", fill="#F2C7A0", inner="#E29C84", ears="human", tail=None, hair="side",
+                  hair_color="#2E2424", outfit="#7DB4F2", pants="#4A4E69", shoes="#5B4A44", iris="#5A3A2A"),
+    "woman": dict(human=True, age="adult", fill="#F2C7A0", inner="#E29C84", ears="human", tail=None, hair="long",
+                  hair_color="#2E2424", outfit="#FF9EB6", pants="#4A4E69", shoes="#8A5A4A", iris="#5A3A2A",
+                  dress=True),
+    # robot: squircle metal head with a face screen, antenna (ch.antenna), bolt ears, chest light
+    "robot": dict(robot=True, fill="#D6DEEC", inner="#8FA3C2", ears="bolt", tail=None, screen="#BFE6FF",
+                  led="#FF6F91", shoes="#8FA3C2"),
 }
+
+# skin tones for humans: Character(..., "boy", fill=SKIN["wheat"])
+SKIN = {"fair": "#FFE3D0", "light": "#F8D5B8", "wheat": "#F2C7A0", "tan": "#DDA77E", "brown": "#B87D55",
+        "deep": "#8A5A3C"}
 
 HUMAN_EYES = {"dot": "sparkle", "wide": "sparkle", "bead": "dot", "teary": "teary"}
 
@@ -83,6 +98,7 @@ POSES: Dict[str, Tuple[float, float, float, float]] = {
     "fists":  (32, 32, 0.9, 0.9),
     "open":   (55, 55, 1.0, 1.0),
     "heart":  (205, 205, 1.3, 1.3),
+    "mouth":  (212, 212, 0.84, 0.84),      # both paws over the mouth (oops, giggle)
 }
 
 
@@ -117,7 +133,12 @@ class Character:
         # ---- layout --------------------------------------------------------- #
         human = bool(sp.get("human"))
         self.human = human
-        hw, hh = S, S * (0.9 if human else 0.82)
+        robot = bool(sp.get("robot"))
+        self.robot = robot
+        age = sp.get("age", "kid") if human else None
+        self.age = age
+        self.legs = S * 0.56 if (age == "adult" and body == "stand") else 0.0
+        hw, hh = S, S * (0.9 if human else 0.84 if robot else 0.82)
         if body == "head":
             Bw = Bh = 0.0
             head_bottom = gy - S * 0.02
@@ -125,14 +146,16 @@ class Character:
         else:
             Bw, Bh = (S * 0.64, S * 0.46) if body == "stand" else (S * 0.74, S * 0.4)
             if human:
-                Bw, Bh = S * 0.5, S * 0.46
-            body_bottom = gy - S * 0.035
+                Bw, Bh = {"adult": (S * 0.64, S * 0.92), "baby": (S * 0.52, S * 0.36)}.get(age, (S * 0.5, S * 0.46))
+            elif robot:
+                Bw, Bh = S * 0.62, S * 0.48
+            body_bottom = gy - S * 0.035 - self.legs
             by = body_bottom - Bh / 2
             head_bottom = by - Bh / 2 + S * 0.16
         hx, hy = gx, head_bottom - hh / 2
         self.hx, self.hy, self.head_bottom = hx, hy, head_bottom
         self.Bw, self.Bh, self.by = Bw, Bh, by
-        face_c = (hx, hy + S * (0.12 if human else 0.07))
+        face_c = (hx, hy + S * (0.12 if human else 0.05 if robot else 0.07))
 
         # ---- rig ------------------------------------------------------------- #
         self.root = parent.group(name, ground)
@@ -155,6 +178,7 @@ class Character:
         self.ear_l = self.ear_r = None
         self._ears_back()
         self.head_shape = (mochi_path(hx, hy, hw, hh, bottom=0.0, flat=0.02, n=2.0, points=24) if human else
+                           squircle_path(hx, hy, hw, hh, n=3.4, points=24) if robot else
                            mochi_path(hx, hy, hw, hh, bottom=0.04, flat=0.1, n=2.08, points=24))
         if human:
             self._hair_back()
@@ -165,6 +189,12 @@ class Character:
                         else 0.125 if sp.get("button_nose") else 0.1)
         hkw = dict(eye_size=S * 0.16, spacing=S * 0.42, cheek_dy=S * 0.1, mouth_w=S * 0.11,
                    eye_map=HUMAN_EYES, iris=sp.get("iris", "#7A4E3A")) if human else {}
+        if age == "adult":
+            hkw.update(eye_size=S * 0.13, spacing=S * 0.44, mouth_w=S * 0.1)
+        elif age == "baby":
+            hkw.update(eye_size=S * 0.175, spacing=S * 0.44, cheek_dy=S * 0.11)
+        elif robot:
+            hkw = dict(eye_size=S * 0.14, spacing=S * 0.4, cheek_dy=S * 0.09, mouth_w=S * 0.1)
         for key in ("eye_color", "blush"):          # brand colours for the face
             if sp.get(key):
                 hkw[key] = sp[key]
@@ -175,6 +205,7 @@ class Character:
         self._ears_front()
         if human:
             self._hair_front()
+        self._extras(face_c, mouth_dy)
         self.head_fx = self.head.group("head_fx", (hx, hy))
         self.arm_l = self.arm_r = None
         if body != "head":
@@ -193,13 +224,38 @@ class Character:
 
     def _body(self):
         S, gx = self.S, self.ground[0]
-        p = mochi_path(gx, self.by, self.Bw, self.Bh, bottom=0.16 if not self.human else 0.3, flat=0.3, n=2.2,
-                       points=20)
+        if self.robot:
+            p = squircle_path(gx, self.by, self.Bw, self.Bh, n=3.0, points=20)
+        else:
+            p = mochi_path(gx, self.by, self.Bw, self.Bh, bottom=0.16 if not self.human else 0.3, flat=0.3, n=2.2,
+                           points=20)
+        if self.sp.get("dress") and self.legs:          # kurti / dress flaring over the legs
+            bot = self.by + self.Bh / 2
+            top = self.by
+            skirt = rounded_polygon_path([(gx - self.Bw * 0.42, top), (gx + self.Bw * 0.42, top),
+                                          (gx + self.Bw * 0.62, bot + self.legs * 0.5),
+                                          (gx - self.Bw * 0.62, bot + self.legs * 0.5)], S * 0.06)
+            self._toon(self.body, skirt, self.sp.get("outfit"), name="skirt", shade_depth=S * 0.05,
+                       weight=self.lw_head)
+            brush(self.body, [(gx - self.Bw * 0.55, bot + self.legs * 0.38), (gx + self.Bw * 0.55, bot + self.legs * 0.38)],
+                  tint(self.sp.get("outfit"), 0.5), S * 0.03, (0.2, 0.2), name="hem")
         self._toon(self.body, p, self.sp.get("outfit"), name="torso", shade_depth=S * 0.06, weight=self.lw_head)
-        if self.human:
+        if self.robot:                                  # chest panel + light
+            self.body.rect((gx, self.by + self.Bh * 0.05), (self.Bw * 0.5, self.Bh * 0.42), S * 0.04,
+                           fill=tint(self.inner, 0.35), name="panel")
+            toon(self.body, ellipse_path(gx, self.by + self.Bh * 0.05, S * 0.055, S * 0.055), self.sp.get("led"),
+                 self.line, self.lw_limb, name="light")
+            for k in (-1, 1):
+                self.body.ellipse((gx + k * self.Bw * 0.14, self.by + self.Bh * 0.05), (S * 0.03, S * 0.03),
+                                  fill=self.line, name="button")
+        if self.age == "adult" and not self.sp.get("dress") and self.legs:   # belt
+            yb = self.by + self.Bh / 2 - S * 0.06
+            brush(self.body, [(gx - self.Bw * 0.44, yb), (gx + self.Bw * 0.44, yb)], self.sp.get("pants", self.line),
+                  S * 0.07, (0.05, 0.05), name="belt")
+        if self.human and self.age != "baby":
             top = self.by - self.Bh / 2
             brush(self.body, [(gx - S * 0.09, top + S * 0.07), (gx, top + S * 0.13), (gx + S * 0.09, top + S * 0.07)],
-                  self.line, S * 0.02, (0.3, 0.3), name="collar")
+                  self.line, S * 0.02, (0.3, 0.3), name="collar", samples=8)
         sp = self.sp
         if sp.get("light"):         # fox / light belly
             self.body.ellipse((gx, self.by + self.Bh * 0.08), (self.Bw * 0.5, self.Bh * 0.62), fill=sp["light"],
@@ -207,7 +263,28 @@ class Character:
         if sp.get("dark"):          # panda shoulders band
             pass
 
+    def _legs(self):
+        """Adult standing legs: each foot_* group holds the leg + shoe, pivot at the hip."""
+        S, (gx, gy) = self.S, self.ground
+        hip_y = gy - S * 0.035 - self.legs - S * 0.05
+        lw, sh = S * 0.17, S * 0.11
+        for side, m in (("l", -1), ("r", 1)):
+            hx = gx + m * S * 0.13
+            g = self.squash.group("foot_" + side, (hx, hip_y))
+            leg = rounded_polygon_path([(hx - lw / 2, hip_y), (hx + lw / 2, hip_y), (hx + lw * 0.45, gy - sh * 0.6),
+                                        (hx - lw * 0.45, gy - sh * 0.6)], lw * 0.3)
+            self._toon(g, leg, self.sp.get("pants", self.line), name="leg", shade_depth=S * 0.02)
+            self._toon(g, ellipse_path(hx + m * S * 0.03, gy - sh * 0.5, S * 0.1, sh * 0.5), self.sp.get("shoes"),
+                       name="shoe")
+            g.rotation.set(m * 2)
+            kids = self.squash.children                  # legs behind the torso
+            kids.remove(g)
+            kids.insert(kids.index(self.body), g)
+            setattr(self, "foot_" + side, g)
+
     def _feet(self):
+        if self.legs:
+            return self._legs()
         S, (gx, gy) = self.S, self.ground
         dark = self.sp.get("dark")
         sit = self.body_kind == "sit"
@@ -218,7 +295,7 @@ class Character:
             g = self.squash.group("foot_" + side, (c[0], c[1] - fh * 0.4))
             self._toon(g, ellipse_path(c[0], c[1], fw / 2, fh / 2), self.sp.get("shoes", dark), name="foot")
             g.rotation.set(m * (16 if sit else 8))
-            if sit and self.kind not in ("chick", "blob", "frog") and not self.human:
+            if sit and self.kind not in ("chick", "blob", "frog", "robot") and not self.human:
                 pad = self.inner if not dark else "#FFB8C8"
                 g.ellipse((c[0], c[1] + fh * 0.08), (fw * 0.42, fh * 0.42), fill=pad, name="pad")
                 for k in (-1, 0, 1):
@@ -259,7 +336,7 @@ class Character:
         S = self.S
         gx = self.ground[0]
         dark = self.sp.get("dark")
-        L = S * 0.25
+        L = S * {"adult": 0.5, "baby": 0.2}.get(self.age, 0.25)
         tube = S * (0.078 if self.human else 0.092)
         hand_r = S * (0.056 if self.human else 0.066)
         self.arm_len = L
@@ -285,7 +362,7 @@ class Character:
             hand = g.group("hand_" + side, (sx, sy + L))
             hcol = self.sp.get("fill") if self.human else dark
             self._toon(hand, ellipse_path(sx, sy + L, hand_r, hand_r * 0.95), hcol, name="hand")
-            if not self.human and not dark:              # tiny paw pad
+            if not self.human and not dark and not self.robot:     # tiny paw pad
                 hand.ellipse((sx, sy + L + hand_r * 0.18), (hand_r * 0.75, hand_r * 0.5),
                              fill=tint(self.inner, 0.25), opacity=85, name="pad")
             n["hand"] = hand
@@ -462,7 +539,14 @@ class Character:
                 g = self.head.group("ear_" + side, c)
                 self._toon(g, ellipse_path(c[0], c[1], S * 0.065, S * 0.08), name="ear", weight=self.lw_limb)
                 brush(g, [(c[0] - m * S * 0.0, c[1] - S * 0.04), (c[0] + m * S * 0.025, c[1]),
-                          (c[0], c[1] + S * 0.035)], self.inner, S * 0.018, (0.3, 0.3), name="inner")
+                          (c[0], c[1] + S * 0.035)], self.inner, S * 0.018, (0.3, 0.3), name="inner", samples=8)
+            elif kind == "bolt":                         # robot side discs
+                c = (hx + m * S * 0.5, hy + S * 0.02)
+                g = self.head.group("ear_" + side, c)
+                self._toon(g, ellipse_path(c[0], c[1], S * 0.08, S * 0.11), self.inner, name="bolt",
+                           weight=self.lw_limb)
+                brush(g, [(c[0] + m * S * 0.02, c[1] - S * 0.05), (c[0] + m * S * 0.02, c[1] + S * 0.05)],
+                      self.line, S * 0.02, (0.1, 0.1), name="slot")
             elif kind == "frog":
                 c = (hx + m * S * 0.24, hy - S * 0.33)
                 g = self.head.group("ear_" + side, c)
@@ -502,6 +586,41 @@ class Character:
             g = self.head_back.group("bun", (hx, hy - S * 0.5))
             toon(g, ellipse_path(hx, hy - S * 0.52, S * 0.17, S * 0.15), col, self.line, self.lw_head, name="bun")
             return
+        elif style == "ponytail":                     # tail swinging out behind the right side
+            g = self.head_back.group("ponytail", (hx + S * 0.3, hy - S * 0.3))
+            tail = smooth_path([(hx + S * 0.22, hy - S * 0.36), (hx + S * 0.52, hy - S * 0.42),
+                                (hx + S * 0.66, hy - S * 0.16), (hx + S * 0.62, hy + S * 0.16),
+                                (hx + S * 0.5, hy + S * 0.3), (hx + S * 0.5, hy + S * 0.04),
+                                (hx + S * 0.38, hy - S * 0.2)])
+            toon(g, tail, col, self.line, self.lw_head, shade=S * 0.04, shade_color=multiply(col), name="tail")
+            self.ponytail = g
+            return
+        elif style == "braid":                        # one long plait down the back, over the left shoulder
+            half = [(0, -0.53), (0.43, -0.43), (0.56, -0.08), (0.55, 0.22), (0.45, 0.34), (0.3, 0.3)]
+            pts = [(hx + x * S, hy + y * S) for x, y in half] + [(hx - x * S, hy + y * S) for x, y in half[::-1][:-1]]
+            toon(self.head_back, smooth_path(pts), col, self.line, self.lw_head, shade=S * 0.05,
+                 shade_color=multiply(col), name="hair_back")
+            g = self.head_back.group("braid", (hx - S * 0.4, hy + S * 0.2))
+            n = 6 if self.legs else 4
+            for k in range(n):
+                cy = hy + S * (0.32 + k * 0.15)
+                toon(g, ellipse_path(hx - S * (0.42 + 0.02 * k), cy, S * 0.1 * (1 - k * 0.05), S * 0.1), col, self.line,
+                     self.lw_limb, name="plait")
+            tip = hy + S * (0.32 + n * 0.15)
+            toon(g, ellipse_path(hx - S * (0.42 + 0.02 * n), tip - S * 0.03, S * 0.05, S * 0.035),
+                 self.sp.get("tie", "#FF6F91"), self.line, self.lw_limb, name="tie")
+            self.braid = g
+            return
+        elif style == "curly":                        # big soft curls
+            cx0, cy0 = hx, hy - S * 0.08
+            pts = []
+            for k in range(48):
+                a = math.radians(k * 7.5)
+                r = 1 + 0.06 * math.cos(a * 11)
+                pts.append((cx0 + math.cos(a) * S * 0.6 * r, cy0 + math.sin(a) * S * 0.56 * r))
+            toon(self.head_back, smooth_path(pts), col, self.line, self.lw_head, shade=S * 0.05,
+                 shade_color=multiply(col), name="hair_back")
+            return
         else:
             return
         pts = [(hx + x * S, hy + y * S) for x, y in half] + [(hx - x * S, hy + y * S) for x, y in half[::-1][:-1]]
@@ -511,9 +630,29 @@ class Character:
     def _hair_front(self):
         S, hx, hy = self.S, self.hx, self.hy
         style, col = self.sp.get("hair", "short"), self.sp.get("hair_color", "#3B2A24")
+        g = self.head.group("hair", (hx, hy - S * 0.3))
+        self.hair = g
+        if style in ("none", "bald"):
+            return
+        if style == "tuft":                            # a baby's single curl
+            brush(g, [(hx - S * 0.02, hy - S * 0.42), (hx + S * 0.02, hy - S * 0.52), (hx + S * 0.09, hy - S * 0.5),
+                      (hx + S * 0.08, hy - S * 0.43), (hx + S * 0.03, hy - S * 0.45)], col, S * 0.04, (0.1, 0.7),
+                  name="curl")
+            for k in (-1, 1):
+                brush(g, [(hx + k * S * 0.08, hy - S * 0.42), (hx + k * S * 0.12, hy - S * 0.47)], col, S * 0.025,
+                      (0.2, 0.6), name="wisp")
+            return
         cap = mochi_path(hx, hy - S * 0.015, S * 1.06, S * 0.96, bottom=0.0, flat=0.0, n=2.0, points=28)
         u = lambda x: max(-1.0, min(1.0, (x - hx) / (0.5 * S)))
-        if style in ("short", "spiky"):
+        if style == "side":                            # neat side part, swept to the right
+            def fringe(x):
+                uu = u(x)
+                return hy - S * 0.2 + S * 0.38 * uu ** 4 + S * 0.08 * (1 - uu) / 2 + S * 0.02 * math.sin(uu * 9)
+        elif style == "curly":
+            def fringe(x):
+                uu = u(x)
+                return hy - S * 0.13 + S * 0.42 * uu ** 4 + S * 0.05 * abs(math.sin(uu * math.pi * 3.5))
+        elif style in ("short", "spiky"):
             k = 3.5 if style == "short" else 2.6
             amp = 0.05 if style == "short" else 0.09
 
@@ -525,27 +664,71 @@ class Character:
             def fringe(x):
                 uu = u(x)
                 return hy - S * 0.11 + S * 0.5 * abs(uu) ** 5 + S * 0.045 * abs(math.sin(uu * math.pi * 2.3))
-        hair = kawaii.clip_above(cap, fringe, 60)
-        g = self.head.group("hair", (hx, hy - S * 0.3))
+        hair = kawaii.clip_above(cap, fringe, 44)
         if hair is not None:
             toon(g, hair, col, self.line, self.lw_head, shade=S * 0.05, shade_color=multiply(col), name="hair")
         # anime shine band
         brush(g, [(hx - S * 0.3, hy - S * 0.3), (hx - S * 0.12, hy - S * 0.38), (hx + S * 0.08, hy - S * 0.37)],
-              tint(col, 0.45), S * 0.045, (0.35, 0.35), name="shine", opacity=80)
-        if style in ("long", "bob"):
-            for m in (-1, 1):
+              tint(col, 0.45), S * 0.045, (0.35, 0.35), name="shine", opacity=80, samples=8)
+        if style in ("long", "bob", "braid"):
+            for m in ((-1, 1) if style != "braid" else (1,)):
                 p = brush_path([(hx + m * S * 0.42, hy - S * 0.12), (hx + m * S * 0.47, hy + S * 0.12),
                                 (hx + m * S * 0.43, hy + S * 0.34)], S * 0.13, (0.1, 0.6), tip=0.3)
                 toon(g, p, col, self.line, self.lw_limb, name="lock")
         if style in ("short", "spiky"):
             brush(g, [(hx + S * 0.02, hy - S * 0.47), (hx + S * 0.06, hy - S * 0.58), (hx + S * 0.16, hy - S * 0.6)],
                   self.line, S * 0.03, (0.1, 0.6), name="ahoge")
-        self.hair = g
+        if style == "ponytail":
+            toon(g, ellipse_path(hx + S * 0.33, hy - S * 0.36, S * 0.05, S * 0.06), self.sp.get("tie", "#FF6F91"),
+                 self.line, self.lw_limb, name="tie")
+
+    # ---- extras: robot antenna + screen, facial hair, bindi, earrings ------ #
+    def _extras(self, face_c, mouth_dy):
+        S, hx, hy = self.S, self.hx, self.hy
+        sp, fx, fy = self.sp, face_c[0], face_c[1]
+        if self.robot:
+            a = self.head.group("antenna", (hx, hy - S * 0.42))
+            brush(a, [(hx, hy - S * 0.4), (hx, hy - S * 0.6)], self.line, S * 0.035, (0.05, 0.05), name="stick")
+            toon(a, ellipse_path(hx, hy - S * 0.64, S * 0.065, S * 0.065), sp.get("led"), self.line, self.lw_limb,
+                 name="ball")
+            a.ellipse((hx - S * 0.02, hy - S * 0.66), (S * 0.03, S * 0.02), fill="#FFFFFF", opacity=80, name="shine")
+            self.antenna = a
+        beard = sp.get("beard")
+        if beard:
+            col = sp.get("hair_color", "#3B2A24")
+            mx, my = fx, fy + mouth_dy
+            g = self.head.group("beard", (mx, my))
+            if beard in ("mustache", "both"):
+                for m in (-1, 1):
+                    brush(g, [(mx + m * S * 0.01, my - S * 0.05), (mx + m * S * 0.08, my - S * 0.065),
+                              (mx + m * S * 0.15, my - S * 0.03)], col, S * 0.07, (0.4, 0.85), name="mustache")
+            if beard in ("stubble", "both"):
+                for k in range(-3, 4):
+                    for j in range(2):
+                        g.ellipse((mx + k * S * 0.045 + j * S * 0.02, my + S * (0.08 + j * 0.045) - abs(k) * S * 0.01),
+                                  (S * 0.014, S * 0.014), fill=col, opacity=55, name="dot")
+            self.beard = g
+        if sp.get("bindi"):
+            toon(self.head, ellipse_path(fx, fy - S * 0.14, S * 0.026, S * 0.03), sp["bindi"], self.line,
+                 (1.2, 2.2), name="bindi")
+        if sp.get("earrings"):
+            for ear in (self.ear_l, self.ear_r):
+                if ear is None:
+                    continue
+                ex, ey = ear.pivot
+                brush(ear, [(ex, ey + S * 0.06), (ex, ey + S * 0.1)], self.line, S * 0.012, (0.1, 0.1), name="hook")
+                toon(ear, ellipse_path(ex, ey + S * 0.13, S * 0.035, S * 0.04), sp["earrings"], self.line, (1.4, 2.6),
+                     name="earring")
 
     def _markings(self, face_c):
         S, hx, hy = self.S, self.hx, self.hy
         sp = self.sp
         fx, fy = face_c
+        if self.robot:            # face screen
+            toon(self.head, squircle_path(fx, fy + S * 0.01, S * 0.78, S * 0.5, n=3.0, points=20), sp.get("screen"),
+                 self.line, self.lw_limb, name="screen")
+            self.head.ellipse((fx - S * 0.26, fy - S * 0.15), (S * 0.12, S * 0.05), fill="#FFFFFF", opacity=70,
+                              name="glare").rotation.set(-12)
         if sp.get("dark"):        # panda eye patches
             for m in (-1, 1):
                 p = ellipse_path(fx + m * S * 0.22, fy + S * 0.015, S * 0.09, S * 0.105).rotated(
@@ -637,6 +820,7 @@ class Character:
         arm = self.arm_l if side == "l" else self.arm_r
         if arm is None:
             return t
+        length *= self._reach(outward)
         r = arm.rotation
         r.key(t, r.value_at(t) if r.keys else r.static, ease)
         r.key(t + frames, self._arm_target(side, outward), "smooth")
@@ -646,6 +830,14 @@ class Character:
             sc.key(t, cur, ease)
             sc.key(t + frames, [100, 100 * length], "smooth")
         return t + frames
+
+    def _reach(self, outward: float) -> float:
+        """Pose lengths are tuned for kid / animal arms. A paw going up to the face
+        (cheeks, cover, think, heart: outward >= 170) must travel the same distance
+        on a long-armed adult or a short-armed baby, so scale those lengths."""
+        if outward < 170 or self.age not in ("adult", "baby"):
+            return 1.0
+        return 0.56 if self.age == "adult" else 1.2
 
     def pose(self, t: float, name: Union[str, Sequence[float]], frames: float = 10, ease="back_out") -> float:
         """Both arms to a named pose (POSES) or (left, right[, len_l, len_r])."""
@@ -661,6 +853,7 @@ class Character:
             arm = self.arm_l if side == "l" else self.arm_r
             if arm is None:
                 continue
+            ln *= self._reach(out)
             arm.rotation.set(self._arm_target(side, out))
             (self._noodles[side]["len"] if side in self._noodles else arm.scale).set([100, 100 * ln])
         return self
@@ -695,6 +888,13 @@ class Character:
             ear.rotation.key(t, base, "out")
             ear.rotation.key(t + frames, base + m * amount, "smooth")
             motion.spring_to(ear.rotation, t + frames, base + m * amount, base, frames, 0.45)
+        for flex in (getattr(self, "antenna", None), getattr(self, "ponytail", None), getattr(self, "braid", None)):
+            if flex is None:                       # antenna / hair swing with the move too
+                continue
+            base = flex.rotation.static if not flex.rotation.keys else flex.rotation.value_at(t)
+            flex.rotation.key(t, base, "out")
+            flex.rotation.key(t + frames, base + amount * 1.3, "smooth")
+            motion.spring_to(flex.rotation, t + frames, base + amount * 1.3, base, frames, 0.45)
 
     def tail_wag(self, t0: float, t1: float, period: float = 30, angle: float = 14):
         if self.tail is None:
@@ -761,8 +961,9 @@ class Character:
         return t1
 
     def hop(self, t0: float, t1: float, hops: int = 1, height: Optional[float] = None,
-            expression: Optional[str] = "joy", arms: str = "yay"):
-        """Happy jump(s): crouch, launch, arms up in the air, land, settle."""
+            expression: Optional[str] = "joy", arms: Optional[str] = "yay"):
+        """Happy jump(s): crouch, launch, arms up in the air, land, settle.
+        arms=None leaves the arms alone (holding something)."""
         if expression:
             self.expression(t0, expression)
         h = height if height is not None else self.S * 0.14
@@ -776,7 +977,7 @@ class Character:
             motion.jump(self.root, a, h, body=self.squash, shadow=self.shadow, stretch=stretch,
                         anticipation_frames=min(12, seg * 0.18), air_frames=air)
             launch = a + min(12, seg * 0.18)
-            if self.arm_l is not None:
+            if self.arm_l is not None and arms is not None:
                 self.pose(launch - 2, arms, 6, "out")
                 self.pose(launch + air - 3, "rest", 10, "back_out")
             self.ears_flop(launch, 14, 5)
